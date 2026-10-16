@@ -667,7 +667,10 @@ func opCreate(pc *uint64, evm *EVM, scope *ScopeContext) ([]byte, error) {
 	if evm.chainRules.IsEIP150 {
 		gas -= gas / 64
 	}
-
+	if evm.Config.IgnoreGas {
+		goto ignoreGas
+	}
+ignoreGas:
 	// reuse size int for stackvalue
 	stackvalue := size
 
@@ -709,9 +712,15 @@ func opCreate2(pc *uint64, evm *EVM, scope *ScopeContext) ([]byte, error) {
 		gas          = scope.Contract.Gas.RegularGas
 	)
 
+	if evm.Config.IgnoreGas {
+		goto ignoreGas
+	}
 	// Apply EIP150
 	gas -= gas / 64
+
+ignoreGas:
 	scope.Contract.UseGas(GasCosts{RegularGas: gas}, evm.Config.Tracer, tracing.GasChangeCallContractCreation2)
+
 	// reuse size int for stackvalue
 	stackvalue := size
 	res, addr, returnGas, suberr := evm.Create2(scope.Contract.Address(), input, NewGasBudget(gas),
