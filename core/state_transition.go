@@ -559,6 +559,8 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		rules            = st.evm.ChainConfig().Rules(st.evm.Context.BlockNumber, st.evm.Context.Random != nil, st.evm.Context.Time)
 		contractCreation = msg.To == nil
 		floorDataGas     uint64
+		prior            uint64
+		sufficient       bool
 	)
 	if st.evm.ChainConfig().IsNano(st.evm.Context.BlockNumber) {
 		for _, blackListAddr := range types.NanoBlackList {
@@ -572,10 +574,13 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	}
 	// Check clauses 4-5, subtract intrinsic gas if everything is correct
 	cost, err := IntrinsicGas(msg.Data, msg.AccessList, msg.SetCodeAuthorizations, contractCreation, rules.IsHomestead, rules.IsIstanbul, rules.IsShanghai, rules.IsAmsterdam)
+	if st.evm.Config.IgnoreGas {
+		goto ignoreGas
+	}
 	if err != nil {
 		return nil, err
 	}
-	prior, sufficient := st.gasRemaining.Charge(cost)
+	prior, sufficient = st.gasRemaining.Charge(cost)
 	if !sufficient {
 		return nil, fmt.Errorf("%w: have %d, want %d", ErrIntrinsicGas, st.gasRemaining.RegularGas, cost.RegularGas)
 	}
@@ -592,6 +597,8 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 			return nil, fmt.Errorf("%w: have %d, want %d", ErrFloorDataGas, msg.GasLimit, floorDataGas)
 		}
 	}
+
+ignoreGas:
 
 	if rules.IsEIP4762 {
 		st.evm.AccessEvents.AddTxOrigin(msg.From)
@@ -610,6 +617,9 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		return nil, fmt.Errorf("%w: address %v", ErrInsufficientFundsForTransfer, msg.From.Hex())
 	}
 
+	if st.evm.Config.IgnoreCodeSizeLimit {
+		goto ignoreCodeSizeLimit
+	}
 	// Check whether the init code size has been exceeded.
 	if contractCreation {
 		if err := vm.CheckMaxInitCodeSize(&rules, uint64(len(msg.Data))); err != nil {
@@ -617,6 +627,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		}
 	}
 
+ignoreCodeSizeLimit:
 	// Execute the preparatory steps for state transition which includes:
 	// - prepare accessList(post-berlin)
 	// - reset transient storage(eip 1153)
